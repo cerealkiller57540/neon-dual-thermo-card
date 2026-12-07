@@ -1,5 +1,5 @@
 /**
- * neon-dual-thermo-card-webgl v2.6.2
+ * neon-dual-thermo-card-webgl v2.6.4
  * Double thermomètre néon — variante WebGL de neon-dual-thermo-card
  *
  * Card SÉPARÉE : neon-dual-thermo-card.js n'est pas touchée et reste utilisable.
@@ -33,7 +33,7 @@
  * v1.0.0 : fork WebGL de neon-dual-thermo-card v2.3.0
  */
 
-const VERSION = '2.6.2';
+const VERSION = '2.6.4';
 
 // Device detection — iPad/mobile : modère les anneaux plasma (rotation ralentie +
 // glow allégé) pour soulager le GPU. Détection userAgent (fiable en paysage).
@@ -56,6 +56,20 @@ function _num(v) {
   if (v === null || v === undefined || v === '') return null;
   const n = typeof v === 'number' ? v : parseFloat(v);
   return Number.isFinite(n) ? n : null;
+}
+
+// Couleurs et polices de config : insérées dans des attributs SVG (innerHTML) et dans le <style>.
+// Un caractère de sortie (" < > { } ;) y ajouterait un attribut ou une règle : valeur refusée → défaut.
+const _NDT_CSS_BAD = /[<>{};"'`\\]|\/\*|\*\//;
+function _ndtCss(v, prop) {
+  if (typeof v !== 'string' || !v.trim() || _NDT_CSS_BAD.test(v)) return null;
+  if (typeof CSS !== 'undefined' && CSS.supports && !CSS.supports(prop, v)) return null;
+  return v;
+}
+function _ndtFont(v) {
+  if (typeof v !== 'string' || !v.trim() || /[<>{};`\\]|\/\*|\*\//.test(v)) return null;
+  if (typeof CSS !== 'undefined' && CSS.supports && !CSS.supports('font-family', v)) return null;
+  return v;
 }
 
 function buildConfig(raw) {
@@ -83,7 +97,7 @@ function buildConfig(raw) {
     show_history:   raw.show_history   ?? true,
     show_plasma:    raw.show_plasma    ?? true,
     decimal_places: raw.decimal_places ?? 1,
-    history_hours:  raw.history_hours  ?? 24,
+    history_hours:  _num(raw.history_hours)  ?? 24,
 
     // Per-side scale overrides (null = hérite du shared)
     temp_min_left:  raw.temp_min_left  ?? null,
@@ -111,42 +125,42 @@ function buildConfig(raw) {
     hold_action_right: _parseAction(raw.hold_action_right, { action: 'none' }),
     
     // Fonts (null = theme defaults)
-    name_font_family:    raw.name_font_family    || null,
-    name_font_size:      raw.name_font_size      || null,
-    value_font_family:   raw.value_font_family   || null,
-    value_font_size:     raw.value_font_size     || null,
-    sensor_font_family:  raw.sensor_font_family  || null,
-    sensor_font_size:    raw.sensor_font_size    || null,
+    name_font_family:    _ndtFont(raw.name_font_family),
+    name_font_size:      _ndtCss(raw.name_font_size, 'font-size'),
+    value_font_family:   _ndtFont(raw.value_font_family),
+    value_font_size:     _ndtCss(raw.value_font_size, 'font-size'),
+    sensor_font_family:  _ndtFont(raw.sensor_font_family),
+    sensor_font_size:    _ndtCss(raw.sensor_font_size, 'font-size'),
 
     // Colors (shared / defaults)
-    color_primary:    raw.color_primary    || null,  // Left thermo (traits, texte)
-    color_secondary:  raw.color_secondary  || null,  // Right thermo (traits, texte)
-    color_zone1:      raw.color_zone1      || null,  // Zone 1 (la plus froide)
-    color_zone2:      raw.color_zone2      || null,
-    color_zone3:      raw.color_zone3      || null,
-    color_zone4:      raw.color_zone4      || null,
-    color_zone5:      raw.color_zone5      || null,  // Zone 5 (la plus chaude)
-    color_background: raw.color_background || null,  // Interior fill
-    color_plasma_ring1: raw.color_plasma_ring1 || null,
-    color_plasma_ring2: raw.color_plasma_ring2 || null,
+    color_primary:    _ndtCss(raw.color_primary, 'color'),  // Left thermo (traits, texte)
+    color_secondary:  _ndtCss(raw.color_secondary, 'color'),  // Right thermo (traits, texte)
+    color_zone1:      _ndtCss(raw.color_zone1, 'color'),  // Zone 1 (la plus froide)
+    color_zone2:      _ndtCss(raw.color_zone2, 'color'),
+    color_zone3:      _ndtCss(raw.color_zone3, 'color'),
+    color_zone4:      _ndtCss(raw.color_zone4, 'color'),
+    color_zone5:      _ndtCss(raw.color_zone5, 'color'),  // Zone 5 (la plus chaude)
+    color_background: _ndtCss(raw.color_background, 'color'),  // Interior fill
+    color_plasma_ring1: _ndtCss(raw.color_plasma_ring1, 'color'),
+    color_plasma_ring2: _ndtCss(raw.color_plasma_ring2, 'color'),
     plasma_saturation: raw.plasma_saturation ?? 1.8,
     animation_speed:  raw.animation_speed  ?? 1,
 
     // Per-side color / plasma overrides (null = hérite)
-    color_zone1_left: raw.color_zone1_left || null,
-    color_zone2_left: raw.color_zone2_left || null,
-    color_zone3_left: raw.color_zone3_left || null,
-    color_zone4_left: raw.color_zone4_left || null,
-    color_zone5_left: raw.color_zone5_left || null,
-    color_zone1_right: raw.color_zone1_right || null,
-    color_zone2_right: raw.color_zone2_right || null,
-    color_zone3_right: raw.color_zone3_right || null,
-    color_zone4_right: raw.color_zone4_right || null,
-    color_zone5_right: raw.color_zone5_right || null,
-    color_plasma_ring1_left:  raw.color_plasma_ring1_left  || null,
-    color_plasma_ring2_left:  raw.color_plasma_ring2_left  || null,
-    color_plasma_ring1_right: raw.color_plasma_ring1_right || null,
-    color_plasma_ring2_right: raw.color_plasma_ring2_right || null,
+    color_zone1_left: _ndtCss(raw.color_zone1_left, 'color'),
+    color_zone2_left: _ndtCss(raw.color_zone2_left, 'color'),
+    color_zone3_left: _ndtCss(raw.color_zone3_left, 'color'),
+    color_zone4_left: _ndtCss(raw.color_zone4_left, 'color'),
+    color_zone5_left: _ndtCss(raw.color_zone5_left, 'color'),
+    color_zone1_right: _ndtCss(raw.color_zone1_right, 'color'),
+    color_zone2_right: _ndtCss(raw.color_zone2_right, 'color'),
+    color_zone3_right: _ndtCss(raw.color_zone3_right, 'color'),
+    color_zone4_right: _ndtCss(raw.color_zone4_right, 'color'),
+    color_zone5_right: _ndtCss(raw.color_zone5_right, 'color'),
+    color_plasma_ring1_left:  _ndtCss(raw.color_plasma_ring1_left, 'color'),
+    color_plasma_ring2_left:  _ndtCss(raw.color_plasma_ring2_left, 'color'),
+    color_plasma_ring1_right: _ndtCss(raw.color_plasma_ring1_right, 'color'),
+    color_plasma_ring2_right: _ndtCss(raw.color_plasma_ring2_right, 'color'),
     plasma_saturation_left:   raw.plasma_saturation_left   ?? null,
     plasma_saturation_right:  raw.plasma_saturation_right  ?? null,
 
