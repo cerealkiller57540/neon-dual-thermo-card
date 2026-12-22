@@ -1,5 +1,5 @@
 /**
- * neon-dual-thermo-card-webgl v2.6.4
+ * neon-dual-thermo-card-webgl v2.6.5
  * Double thermomètre néon — variante WebGL de neon-dual-thermo-card
  *
  * Card SÉPARÉE : neon-dual-thermo-card.js n'est pas touchée et reste utilisable.
@@ -33,7 +33,7 @@
  * v1.0.0 : fork WebGL de neon-dual-thermo-card v2.3.0
  */
 
-const VERSION = '2.6.4';
+const VERSION = '2.6.5';
 
 // Device detection — iPad/mobile : modère les anneaux plasma (rotation ralentie +
 // glow allégé) pour soulager le GPU. Détection userAgent (fiable en paysage).
@@ -46,7 +46,7 @@ const NDT_IS_LOW_POWER = NDT_IS_IPAD || /iPhone|iPad|iPod|Android|Mobile|HomeAss
 // ═══════════════════════════════════════════════════════
 function _parseAction(val, fallback) {
   if (!val) return fallback;
-  if (typeof val === 'object') return val;
+  if (typeof val === 'object') return { ...val };   // la config de HA est gelée
   try { return JSON.parse(val); } catch { return fallback; }
 }
 
@@ -60,9 +60,18 @@ function _num(v) {
 
 // Couleurs et polices de config : insérées dans des attributs SVG (innerHTML) et dans le <style>.
 // Un caractère de sortie (" < > { } ;) y ajouterait un attribut ou une règle : valeur refusée → défaut.
-const _NDT_CSS_BAD = /[<>{};"'`\\]|\/\*|\*\//;
+// CSS.supports accepte toute valeur contenant var() : url()/image() et parenthèses se contrôlent à part.
+const _NDT_CSS_BAD = /[<>{}[\];"'`\\]|\/\*|\*\/|url\(|src\(|image/i;
+function _ndtBalanced(v) {
+  let depth = 0;
+  for (const ch of v) {
+    if (ch === '(') depth++;
+    else if (ch === ')' && --depth < 0) return false;
+  }
+  return depth === 0;
+}
 function _ndtCss(v, prop) {
-  if (typeof v !== 'string' || !v.trim() || _NDT_CSS_BAD.test(v)) return null;
+  if (typeof v !== 'string' || !v.trim() || _NDT_CSS_BAD.test(v) || !_ndtBalanced(v)) return null;
   if (typeof CSS !== 'undefined' && CSS.supports && !CSS.supports(prop, v)) return null;
   return v;
 }
@@ -240,6 +249,11 @@ function cssVar(name, fallback) {
 
 function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
 
+// Variable de thème posée dans un attribut SVG : même filtre qu'une couleur de config.
+function cssColor(name, fallback) {
+  return _ndtCss(cssVar(name, fallback), 'color') || fallback;
+}
+
 function htmlEscape(value) {
   return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -296,8 +310,27 @@ function zoneIndexForTemp(temp, thresholds) {
 }
 
 // Handle HA tap/hold actions
+function _confirmAction(hass, actionConfig) {
+  const conf = actionConfig.confirmation;
+  if (!conf || actionConfig.action === 'none') return true;
+  const exempt = Array.isArray(conf.exemptions) && conf.exemptions.some(e => e && e.user && e.user === hass.user?.id);
+  if (exempt) return true;
+  const text = typeof conf === 'string' ? conf : conf.text;
+  return window.confirm(text ? String(text) : `${_t('Confirmer l’action')} (${actionConfig.service || actionConfig.perform_action || actionConfig.action}) ?`);
+}
+
+// Une adresse javascript: ou data: s'exécuterait dans la page de Home Assistant.
+function _openUrl(url) {
+  let proto;
+  try { proto = new URL(String(url), location.href).protocol; } catch { return; }
+  if (['javascript:', 'data:', 'vbscript:', 'blob:'].includes(proto)) return;
+  const win = window.open(String(url));
+  try { if (win && /^https?:$/.test(proto) && new URL(String(url), location.href).origin !== location.origin) win.opener = null; } catch { /* page déjà partie */ }
+}
+
 function handleAction(node, hass, config, actionConfig) {
   if (!actionConfig || !hass) return;
+  if (!_confirmAction(hass, actionConfig)) return;
   switch (actionConfig.action) {
     case 'more-info': {
       const entityId = actionConfig.entity || config.entity_left || config.entity_right;
@@ -318,14 +351,14 @@ function handleAction(node, hass, config, actionConfig) {
       }
       break;
     case 'url':
-      if (actionConfig.url_path) window.open(actionConfig.url_path);
+      if (actionConfig.url_path) _openUrl(actionConfig.url_path);
       break;
     case 'call-service':
     case 'perform-action': {
       const svc = actionConfig.service || actionConfig.perform_action;
       if (svc) {
-        const [domain, service] = svc.split('.');
-        hass.callService(domain, service, actionConfig.service_data || actionConfig.data || {});
+        const [domain, service] = String(svc).split('.');
+        hass.callService(domain, service, actionConfig.service_data || actionConfig.data || {}, actionConfig.target);
       }
       break;
     }
@@ -372,9 +405,12 @@ function computeGeometry(tempMin, tempMax) {
   const pxPerDeg = gradH / range;
   const ticks = [];
   // Pas adaptatif : on cible ~15 graduations max, longues tous les 5× le pas
-  const step = range <= 20 ? 1 : range <= 50 ? 2 : 5;
-  const longEvery = range <= 20 ? 5 : 10;
-  for (let t = Math.ceil(tempMin); t <= tempMax; t += step) {
+  // Au-delà de 150°, pas proportionnel : une échelle démesurée figerait la page.
+  const wide = range > 150;
+  const step = range <= 20 ? 1 : range <= 50 ? 2 : !wide ? 5 : Math.ceil(range / 200) * 10;
+  const longEvery = range <= 20 ? 5 : !wide ? 10 : step * 5;
+  const first = wide ? Math.ceil(tempMin / step) * step : Math.ceil(tempMin);
+  for (let t = first; t <= tempMax && ticks.length < 60; t += step) {
     ticks.push({
       t,
       y: gradBottom - (t - tempMin) * pxPerDeg,
@@ -399,7 +435,7 @@ function computeGeometry(tempMin, tempMax) {
 // sideCtx : { zones: {zone1..5}, plasmaRing1, plasmaRing2, plasmaSaturation }
 function buildThermoSkeleton(c, color, id, geo, sideCtx) {
   const { zone1, zone2, zone3, zone4, zone5 } = sideCtx.zones;
-  const bgColor = c.color_background || cssVar('--card-background-color', '#04060b');
+  const bgColor = c.color_background || cssColor('--card-background-color', '#04060b');
   const sat = sideCtx.plasmaSaturation ?? 1.8;
   const plasmaRing1 = saturateHex(sideCtx.plasmaRing1 || zone3, sat);
   const plasmaRing2 = saturateHex(sideCtx.plasmaRing2 || zone5, sat);
@@ -731,6 +767,7 @@ function buildDualSparkSVG(histLeft, histRight, colors, id, speed = 1, hours = 2
 /* ── i18n FR/EN : la clé est la chaîne française (le français s'affiche tel quel) ── */
 let _lang = /^fr/i.test(document.documentElement.lang || '') ? 'fr' : 'en';   // HA pose <html lang> ; hass.language fait foi ensuite
 const _EN = {
+ "Confirmer l’action": "Confirm action",
  "Échelle & couleurs (override)": "Scale & colours (override)",
  "Actions (tap / appui long)": "Actions (tap / hold)",
  "Gradient mercure": "Mercury gradient",
@@ -1018,7 +1055,8 @@ class NeonDualThermoCardWebglEditor extends HTMLElement {
   _resolveColor(css) {
     try {
       const probe = document.createElement('span');
-      probe.style.cssText = `color:${css};position:absolute;left:-9999px;top:-9999px`;
+      probe.style.cssText = 'position:absolute;left:-9999px;top:-9999px';
+      probe.style.color = css;
       this.appendChild(probe);
       const rgb = getComputedStyle(probe).color; probe.remove();
       const m = rgb.match(/(\d+),\s*(\d+),\s*(\d+)/);
@@ -1961,8 +1999,8 @@ class NeonDualThermoCardWebgl extends HTMLElement {
   _resolveColors() {
     if (this._colors) return this._colors;
     const c = this._config;
-    const primary   = c.color_primary   || cssVar('--primary-color', '#00E8FF');
-    const secondary = c.color_secondary || cssVar('--accent-color', '#E946FF');
+    const primary   = c.color_primary   || cssColor('--primary-color', '#00E8FF');
+    const secondary = c.color_secondary || cssColor('--accent-color', '#E946FF');
     // Defaults for the 5 zones
     const defaults = ['#0099FF', '#00E8FF', '#00FFB3', '#FF9D00', '#FF2D78'];
     const resolveZones = (sc) => ({
@@ -2125,7 +2163,7 @@ class NeonDualThermoCardWebgl extends HTMLElement {
       const start = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
       const data = await this._hass.callApi(
         'GET',
-        `history/period/${start}?filter_entity_id=${entityId}&minimal_response=true&no_attributes=true`
+        `history/period/${start}?filter_entity_id=${encodeURIComponent(entityId)}&minimal_response=true&no_attributes=true`
       );
       if (!data || !data[0] || data[0].length < 2) return;
 
@@ -2178,7 +2216,7 @@ class NeonDualThermoCardWebgl extends HTMLElement {
     if (!nameRight && this._hass && c.entity_right) nameRight = this._hass.states[c.entity_right]?.attributes?.friendly_name;
     const displayNameLeft = nameLeft ? htmlEscape(String(nameLeft).toUpperCase()) : '';
     const displayNameRight = nameRight ? htmlEscape(String(nameRight).toUpperCase()) : '';
-    const displayNameWind = htmlEscape((c.name_wind || 'VENT').toUpperCase());
+    const displayNameWind = htmlEscape(String(c.name_wind || 'VENT').toUpperCase());
     const displayUnit = htmlEscape(c.unit);
     const displayWindUnit = htmlEscape(c.wind_unit || 'km/h');
     const entityLeft = htmlEscape(c.entity_left);
@@ -2875,7 +2913,7 @@ class NeonDualThermoCardWebgl extends HTMLElement {
     }
     if (secondary !== null) {
       parts.push({
-        label: (secondaryLabel || 'SENSOR').toUpperCase(),
+        label: String(secondaryLabel || 'SENSOR').toUpperCase(),
         value: secondary,
         unit: secondaryUnit || '',
         entity: secondaryEntity,
