@@ -61,7 +61,7 @@ function _num(v) {
 // Couleurs et polices de config : insérées dans des attributs SVG (innerHTML) et dans le <style>.
 // Un caractère de sortie (" < > { } ;) y ajouterait un attribut ou une règle : valeur refusée → défaut.
 // CSS.supports accepte toute valeur contenant var() : url()/image() et parenthèses se contrôlent à part.
-const _NDT_CSS_BAD = /[<>{}[\];"'`\\]|\/\*|\*\/|url\(|src\(|image/i;
+const _NDT_CSS_BAD = /[<>{}[\];"'`\\]|\/\*|\*\/|url\(|src\(|image(?:-set)?\(/i;
 function _ndtBalanced(v) {
   let depth = 0;
   for (const ch of v) {
