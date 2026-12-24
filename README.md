@@ -11,7 +11,7 @@
 
 [![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=cerealkiller57540&repository=neon-dual-thermo-card&category=plugin)
 
-<img src="https://raw.githubusercontent.com/cerealkiller57540/neon-dual-thermo-card/main/images/main.webp" alt="Neon Dual Thermometer Card: outdoor and living-room thermometers with a plasma core, rising bubbles and a 24 h history graph" width="448">
+<img src="https://raw.githubusercontent.com/cerealkiller57540/neon-dual-thermo-card/main/images/main.webp" alt="Neon Dual Thermometer Card: outdoor and living-room thermometers with a plasma core and rising bubbles" width="448">
 
 </div>
 
@@ -118,7 +118,7 @@ The other `wgl_*` settings (`chroma`, `fresnel`, `menisc`, `ripple`, `liq_body`,
 
 **Some cards go blank on my Android phone.** Android WebViews keep at most 8 WebGL contexts per page and drop the oldest one. This card uses a single context for both thermometers. If you run many WebGL cards on one view, use `wgl_enabled: false` on some of them.
 
-**Which theme is in the screenshots?** Neo Tokyo, the author's own dark theme (not published). The card works with any theme.
+**Which theme is in the screenshots?** A Cyberpunk-style dark theme from the author's own collection (not published). The card works with any theme.
 
 ## 🌃 More neon cards
 
